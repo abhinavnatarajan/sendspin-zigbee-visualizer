@@ -1,0 +1,24 @@
+[Unit]
+Description=Sendspin Zigbee Visualizer
+RequiresMountsFor=/srv/appdata/sendspin-zigbee-visualizer
+
+[Container]
+Image=ghcr.io/abhinavnatarajan/sendspin-zigbee-visualizer:latest
+AutoUpdate=registry
+ContainerName=sendspin-zigbee-visualizer
+Network=host
+Volume=/srv/appdata/sendspin-zigbee-visualizer:/data
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+HealthCmd=/opt/sendspin-zigbee-visualizer/.venv/bin/python -m sendspin_zigbee_visualizer.health
+Exec=--live
+
+[Service]
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=360
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target

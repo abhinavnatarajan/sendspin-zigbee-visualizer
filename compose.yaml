@@ -1,0 +1,17 @@
+services:
+  visualizer:
+    image: ghcr.io/abhinavnatarajan/sendspin-zigbee-visualizer:${VISUALIZER_TAG:-latest}
+    container_name: sendspin-zigbee-visualizer
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - /srv/appdata/sendspin-zigbee-visualizer:/data
+    command: ["--live"]
+    healthcheck:
+      test: ["CMD", "/opt/sendspin-zigbee-visualizer/.venv/bin/python", "-m", "sendspin_zigbee_visualizer.health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

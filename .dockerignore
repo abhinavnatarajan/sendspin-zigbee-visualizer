@@ -1,0 +1,12 @@
+*
+!Containerfile
+!pyproject.toml
+!uv.lock
+!src/
+!src/**
+!LICENSE
+!NOTICE
+!providers/
+!providers/sendspin_zigbee_visualizer/
+!providers/sendspin_zigbee_visualizer/**
+**/__pycache__
