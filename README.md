@@ -35,6 +35,10 @@ Repeat pull and up to deploy a new image. For unattended updates schedule these 
 
 ## Podman Quadlet
 
+Choose one example. The standalone unit joins the host network directly. The pod example inherits networking, startup and restart policy from the existing Home Assistant pod and its shared drop-in.
+
+### Standalone
+
 For a new rootful installation with host networking, use the [standalone Quadlet](deploy/sendspin-zigbee-visualizer.container).
 
 ```sh
@@ -45,17 +49,38 @@ sudo systemctl enable --now podman-auto-update.timer
 sudo podman auto-update --dry-run
 ```
 
-**Migrating an existing pod:** keep the current Quadlet name, pod membership, state mount and shared drop-ins. Set `Image=ghcr.io/abhinavnatarajan/sendspin-zigbee-visualizer:latest`, remove `Pull=never`, and remove any override that clears `AutoUpdate=registry` such as `20-local-image.conf`. Inherit host networking from the pod. Reload systemd and restart the existing unit. Do not install a second standalone unit.
+### Existing Home Assistant pod
+
+Use the [pod member Quadlet](deploy/home-assistant/ha-sendspin-zigbee-visualizer.container) under `/etc/containers/systemd/home-assistant/`. It assumes `home-assistant.pod` uses `Network=host` and `ha-.container.d/10-options.conf` supplies `Pod=home-assistant.pod`, `StartWithPod=true` and the shared health and restart settings. Do not install the standalone unit alongside it.
+
+The example orders startup after `ziggurat-server.service`. Check the actual name with `systemctl list-unit-files '*ziggurat*'`. Change both `Wants=` and `After=` if your unit name differs, or omit both when Ziggurat runs elsewhere. The example sets the player name to **Audio Visualizer with Zigbee Lights**. Adjust `--name` as desired.
+
+When switching from a local build, remove `Pull=never` and any drop-in clearing `AutoUpdate=registry`, such as `20-local-image.conf`. Keep the current state mount to retain the Sendspin identity.
+
+```sh
+sudo install -Dm644 deploy/home-assistant/ha-sendspin-zigbee-visualizer.container /etc/containers/systemd/home-assistant/ha-sendspin-zigbee-visualizer.container
+sudo systemctl daemon-reload
+sudo systemctl restart ha-sendspin-zigbee-visualizer.service
+sudo systemctl enable --now podman-auto-update.timer
+sudo podman auto-update --dry-run
+```
 
 ## Companion installation
 
-For an existing companion with working read-only mounts, skip to [automatic updates](#automatic-updates) after switching to the GHCR image. For a fresh installation, start the visualizer first. Copy the matching source directly from its running image with Python 3.11 or later. Add `--engine docker` to the command for Compose.
+For an existing companion with working read-only mounts, skip to [automatic updates](#automatic-updates) after switching to the GHCR image. For a fresh installation, start the visualizer first. To install directly from a matching Git checkout, copy the provider files once.
+
+```sh
+sudo install -d -m755 /opt/sendspin-zigbee-visualizer
+sudo install -m644 providers/sendspin_zigbee_visualizer/*.py providers/sendspin_zigbee_visualizer/manifest.json /opt/sendspin-zigbee-visualizer/
+```
+
+Alternatively, copy the source from the running image using Python 3.11 or later. Add `--engine docker` for Compose.
 
 ```sh
 sudo python3 deploy/sync_companion.py --install-only
 ```
 
-The source lives at `/opt/companion/sendspin_zigbee_visualizer` inside the image and under `/opt/sendspin-zigbee-visualizer` on the host.
+The host should contain `/opt/sendspin-zigbee-visualizer/manifest.json` directly. The host directory uses hyphens. The destination in Music Assistant uses underscores. For an older nested installation, the updater preserves the nested directory when present. Keep the mount pointed at the directory containing the manifest. If you flatten the directory, replace any pre-existing sync helper with the current version before enabling the timer.
 
 Find the provider directory in the Music Assistant container. Substitute `docker` for `podman` when appropriate.
 
@@ -67,18 +92,18 @@ Add these two read-only mounts to Music Assistant, adjusting the Python path to 
 
 ```ini
 [Container]
-Volume=/opt/sendspin-zigbee-visualizer/sendspin_zigbee_visualizer:/app/venv/lib/python3.14/site-packages/music_assistant/providers/sendspin_zigbee_visualizer:ro
+Volume=/opt/sendspin-zigbee-visualizer:/app/venv/lib/python3.14/site-packages/music_assistant/providers/sendspin_zigbee_visualizer:ro
 Volume=/srv/appdata/sendspin-zigbee-visualizer/settings-token:/run/secrets/sendspin_zigbee_visualizer_token:ro
 ```
 
-Recreate Music Assistant to apply the mounts. This briefly interrupts playback. Check the provider destination after Music Assistant changes Python versions. This private installation does not require community catalog registration.
+For the pod example, see [95-sendspin-zigbee-visualizer.conf](deploy/home-assistant/ha-music-assistant.container.d/95-sendspin-zigbee-visualizer.conf). After installing or editing the drop-in, run `sudo systemctl daemon-reload` and `sudo systemctl restart ha-music-assistant.service`. For Compose, recreate Music Assistant to apply the mounts. This briefly interrupts playback. Check the provider destination after Music Assistant changes Python versions. This private installation does not require community catalog registration.
 
 ## Use the installed service
 
 1. In Music Assistant, check that **Home Assistant** is connected and can access ZHA. Under **Settings → Plugins**, add **Sendspin Zigbee Visualizer** if missing. It uses the existing Home Assistant connection. You do not need a separate Home Assistant token.
 2. Open **Sendspin Zigbee Visualizer → Lights** and choose the lamps. Each option shows the predicted backend and Zigbee endpoint. Reopen settings to refresh the list. Clear the selection to stop lighting while music continues.
 3. Turn on the selected lamps and set their starting colour and brightness. Leave master brightness at 100% to keep each lamp’s brightness centred on its starting level.
-4. In Sendspin players, find **Sendspin Zigbee Visualizer**. If pairing is requested, keep that dialog open. In another Music Assistant tab or on a second device, open **Settings → Plugins → Sendspin Zigbee Visualizer → Show pairing code**. Enter the six digits in the first dialog. Restart pairing if the request expires.
+4. In Sendspin players, find the player named by `--name` (default **Sendspin Zigbee Visualizer**). If pairing is requested, keep that dialog open. In another Music Assistant tab or on a second device, open **Settings → Plugins → Sendspin Zigbee Visualizer → Show pairing code**. Enter the six digits in the first dialog. Restart pairing if the request expires.
 5. Group the visualizer with a playing Sendspin speaker. Changing the selection releases the previous lamps before acquiring the new group. Stopping playback triggers best-effort restoration.
 
 ## Automatic updates

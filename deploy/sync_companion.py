@@ -56,7 +56,14 @@ def fingerprint(files):
 
 def install(parent, files, reload_provider, *, force=False):
     """Replace the mounted directory as a unit. Restore it if the restart fails."""
-    target = parent / DOMAIN
+    target = parent / SERVICE
+    if target.is_symlink():
+        raise ValueError("Expected a directory, not a link")
+    # Preserve existing v0.5.0 bind mounts. New installs use one flat directory.
+    if (target / DOMAIN).exists():
+        if (target / "manifest.json").exists():
+            raise ValueError("Both flat and nested companion directories exist")
+        target = target / DOMAIN
     if target.is_symlink():
         raise ValueError("Expected a directory, not a link")
     if target.exists():
@@ -69,11 +76,11 @@ def install(parent, files, reload_provider, *, force=False):
             raise ValueError("Unexpected files in the installed provider directory")
         if existing == set(files) and all((target / n).read_bytes() == b for n, b in files.items()):
             return False
-    failed = parent / ".failed-companion"
+    failed = parent / f".{SERVICE}.failed-companion"
     revision = fingerprint(files)
     if not force and failed.exists() and failed.read_text() == revision:
         raise RuntimeError("Restart previously failed for this revision. Repair and use --retry.")
-    with tempfile.TemporaryDirectory(dir=parent) as directory:
+    with tempfile.TemporaryDirectory(dir=target.parent) as directory:
         temp = Path(directory)
         stage, old = temp / "stage", temp / "old"
         stage.mkdir(mode=0o755)
@@ -134,9 +141,9 @@ def main():
         "--retry", action="store_true", help="Retry a revision that failed its health check"
     )
     args = parser.parse_args()
-    parent = Path("/opt") / SERVICE
+    parent = Path("/opt")
     parent.mkdir(mode=0o755, exist_ok=True)
-    with (parent / ".sync.lock").open("a") as lock:
+    with (parent / f".{SERVICE}.sync.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         running = subprocess.check_output(
             [args.engine, "inspect", "--format", "{{.State.Running}}", SERVICE], text=True
