@@ -2,9 +2,18 @@
 
 The visualizer follows a Sendspin player and drives ZHA lights through Ziggurat. It takes each lamp’s current colour and brightness as the starting point. Scheduled beats change the colour in OKLCH. Spectrum and onset data control brightness.
 
+**[Published images](https://github.com/abhinavnatarajan/sendspin-zigbee-visualizer/pkgs/container/sendspin-zigbee-visualizer)** · **[Releases](https://github.com/abhinavnatarajan/sendspin-zigbee-visualizer/releases)** · **[Automatic updates](#automatic-updates)**
+
 ## Requirements
 
 Use Linux with a host-networked Music Assistant server, its Home Assistant provider connected to ZHA, and Ziggurat v2. The examples use Sendspin on `127.0.0.1:8927` and Ziggurat on `127.0.0.1:9999`. The visualizer and [source companion](providers/README.md) must share loopback networking. No separate Home Assistant access token is required.
+
+Clone the repository on the host once for the deployment files. The timer does not need a Git checkout or GitHub credentials after installation.
+
+```sh
+git clone https://github.com/abhinavnatarajan/sendspin-zigbee-visualizer.git
+cd sendspin-zigbee-visualizer
+```
 
 Choose one deployment method. Both use `/srv/appdata/sendspin-zigbee-visualizer` for settings, local credentials and pairing identity. Keep this directory private and persistent. Never start two instances using the same identity.
 
@@ -40,7 +49,13 @@ sudo podman auto-update --dry-run
 
 ## Companion installation
 
-After starting the service, copy `providers/sendspin_zigbee_visualizer` from the matching checkout to `/opt/sendspin-zigbee-visualizer/sendspin_zigbee_visualizer`. The source is also included at `/opt/companion/sendspin_zigbee_visualizer` inside the image. Existing installations can reuse their mounts.
+For an existing companion with working read-only mounts, skip to [automatic updates](#automatic-updates) after switching to the GHCR image. For a fresh installation, start the visualizer first. Copy the matching source directly from its running image with Python 3.11 or later. Add `--engine docker` to the command for Compose.
+
+```sh
+sudo python3 deploy/sync_companion.py --install-only
+```
+
+The source lives at `/opt/companion/sendspin_zigbee_visualizer` inside the image and under `/opt/sendspin-zigbee-visualizer` on the host.
 
 Find the provider directory in the Music Assistant container. Substitute `docker` for `podman` when appropriate.
 
@@ -65,6 +80,31 @@ Recreate Music Assistant to apply the mounts. This briefly interrupts playback. 
 3. Turn on the selected lamps and set their starting colour and brightness. Leave master brightness at 100% to keep each lamp’s brightness centred on its starting level.
 4. In Sendspin players, find **Sendspin Zigbee Visualizer**. If pairing is requested, keep that dialog open. In another Music Assistant tab or on a second device, open **Settings → Plugins → Sendspin Zigbee Visualizer → Show pairing code**. Enter the six digits in the first dialog. Restart pairing if the request expires.
 5. Group the visualizer with a playing Sendspin speaker. Changing the selection releases the previous lamps before acquiring the new group. Stopping playback triggers best-effort restoration.
+
+## Automatic updates
+
+Each successful main build publishes one image containing both the service and the Python companion source. Podman pulls the image on its auto-update schedule. The companion timer checks the **running** image every ten minutes, so it follows the exact revision Podman installed, including when rolling back. No server-side Git pull, SSH key, GitHub personal access token or PyPI package is needed. The companion runs with Music Assistant privileges. Restrict write access to the repository and protect the main branch.
+
+After switching to the registry image and enabling the companion, install the timer once on the host. These defaults target rootful Podman and `ha-music-assistant.service`. If your unit has a different name, append `--ma-unit your-unit.service` to the sync unit’s ExecStart before installing it.
+
+```sh
+sudo install -Dm755 deploy/sync_companion.py /usr/local/libexec/sendspin-companion-sync.py
+sudo install -m644 deploy/sendspin-companion-sync.service deploy/sendspin-companion-sync.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now podman-auto-update.timer sendspin-companion-sync.timer
+sudo systemctl start sendspin-companion-sync.service
+sudo journalctl -u sendspin-companion-sync.service -n 20
+```
+
+A service-only change leaves Music Assistant running. When provider files change, the updater replaces the provider directory and restarts Music Assistant, briefly interrupting playback. If the authenticated companion health check fails, it restores the previous files and retries the restart. That failed revision is skipped on later checks until a different revision arrives or you run `sudo python3 /usr/local/libexec/sendspin-companion-sync.py --retry`. A new service must tolerate the previous companion until the next check.
+
+**Docker alternative.** Install the same Python helper. For a root cron job, adjust the checkout path and Docker CLI path as needed. This example assumes the Music Assistant container is named `music-assistant`. Use `--ma-container` to override it.
+
+```cron
+17 3 * * * cd /opt/visualizer-repo && docker compose pull && docker compose up -d && /usr/bin/python3 /usr/local/libexec/sendspin-companion-sync.py --engine docker
+```
+
+The host timer and sync helper are installed separately. Changes to those maintenance tools or to the Music Assistant provider mount require a host-side update. Routine service and companion source changes only require a push to main. For the alternative native update path, Music Assistant requires [community catalog admission](https://github.com/music-assistant/community-catalog#for-provider-maintainers). Do not install the provider twice.
 
 ## Streaming compatibility
 
