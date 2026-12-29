@@ -2,7 +2,7 @@
   "type": "plugin",
   "domain": "sendspin_zigbee_visualizer",
   "name": "Sendspin Zigbee Visualizer",
-  "description": "Adjust a standalone Sendspin Zigbee Visualizer from Music Assistant.",
+  "description": "Configure the local Sendspin Zigbee Visualizer service, show pairing codes and share ZHA light details and states with it through the Home Assistant provider.",
   "codeowners": ["@abhinavnatarajan"],
   "stage": "beta",
   "icon": "lightbulb-group",

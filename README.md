@@ -150,7 +150,7 @@ The examples enable physical lighting with `--live`. Omit that argument for prob
 
 ## Releases and development
 
-The service and companion share the semantic version in `pyproject.toml`. CI checks pushes and pull requests. Successful pushes to `main` publish `latest` and `sha-<full commit>` to GHCR. A tag such as `v0.5.0` must match the project version and publishes the image tag `0.5.0`. GitHub release source archives include the matching companion. No PyPI publishing is involved.
+The service and companion share the semantic version in `pyproject.toml`. On pull requests, pushes to `main` and version tags, CI runs the tests and the [official community catalog checks](https://github.com/music-assistant/community-catalog/blob/main/.github/workflows/check-provider.yml) for Music Assistant 2.11, 2.12, beta and nightly. All must pass before the image is published. The checks validate the provider manifest, dependencies and import. They do not exercise a live ZHA network or install the companion in the Marketplace. Successful pushes to `main` publish `latest` and `sha-<full commit>` to GHCR. A tag such as `v0.5.1` must match the project version and publishes the image tag `0.5.1`. GitHub release source archives include the matching companion. No PyPI publishing is involved.
 
 Use Python 3.14 and uv. Run `uv sync --locked`, `uv run pytest -q` and `uv run ruff check src providers tests deploy`. Run `PYTHONPATH=src python -m pytest -q tests/test_companion.py` in a Music Assistant 2.11.1 environment with pytest-aiohttp and pytest-asyncio. The standalone environment skips that module. Hardware is simulated in tests.
 

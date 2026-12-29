@@ -10,6 +10,16 @@ permissions:
   contents: read
 
 jobs:
+  catalog:
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ['2.11', '2.12', beta, nightly]
+    uses: music-assistant/community-catalog/.github/workflows/check-provider.yml@main
+    with:
+      folder: providers/sendspin_zigbee_visualizer
+      channel: ${{ matrix.channel }}
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -32,7 +42,7 @@ jobs:
               /app/venv/bin/python -m pytest -p no:cacheprovider -q tests/test_companion.py
             '
   publish:
-    needs: test
+    needs: [test, catalog]
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     concurrency:
