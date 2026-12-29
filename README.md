@@ -31,6 +31,10 @@ Verify the Python path for your image. Restart Music Assistant and add **Sendspi
 
 The renderer uses each lamp's starting colour and brightness. Scheduled beats drive OKLCH colour movement. Spectrum and onset data drive brightness, with onset timing as a fallback for missing beat schedules. Album artwork is unused.
 
+Each lamp has its own brightness envelope. The gap between adjacent scheduled beats sets the timing for each new pulse. The attack takes 6% of a beat and the release takes 80%. At 120 BPM that means 30 ms up and 400 ms down. The rise is fast, then the light lingers near its peak before fading more quickly. Halfway through the release, about 73% of the pulse remains. A stronger hit starts from the current brightness. A weaker hit below that level lets the fade continue.
+
+The renderer accepts beat intervals from 250 to 1500 ms (40 to 240 BPM). It can use the previous interval for one beat at the end of a schedule. With no usable interval it falls back to 30 ms attack and 400 ms release. Scheduled beats set the timing. Audio onsets and spectrum changes determine when the lamps brighten and how far they rise.
+
 | Setting | Default | Effect |
 | --- | --- | --- |
 | Colour angle | ±15° | Rotates around the lamp's current colour |

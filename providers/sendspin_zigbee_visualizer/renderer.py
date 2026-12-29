@@ -9,7 +9,7 @@ from __future__ import annotations
 import heapq
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from aiosendspin.models.visualizer import VisualizerFrame
 
@@ -17,9 +17,55 @@ from .lamp import Lamp
 from .models import LightColor
 from .settings import Settings
 
+_DEFAULT_BEAT_US = 500_000
+_ATTACK = 0.06
+_RELEASE = 0.80
+_RELEASE_CURVE = 2.0
+
+
+@dataclass
+class Envelope:
+    """A lamp's brightness excursion above its quiet level, in the range 0..2."""
+
+    start_us: int = 0
+    initial: float = 0
+    target: float = 0
+    attack_us: int = 0
+    release_us: int = 0
+
+    def level(self, now: int) -> float:
+        elapsed = max(0, now - self.start_us)
+        if elapsed < self.attack_us:
+            # Fast initial rise, landing exactly on the target.
+            t = elapsed / self.attack_us
+            return self.initial + (self.target - self.initial) * (1 - (1 - t) ** 2)
+        elapsed -= self.attack_us
+        if elapsed >= self.release_us:
+            return 0.0
+        # Reverse the exponential so the fall accelerates towards the floor.
+        t = elapsed / self.release_us
+        return self.target * (1 - math.expm1(_RELEASE_CURVE * t) / math.expm1(_RELEASE_CURVE))
+
+    def trigger(self, now: int, drive: float, period_us: int) -> None:
+        """Retrigger from the current level, retaining the timing of an existing tail."""
+        level = self.level(now)
+        if drive <= level:
+            return
+        if now < self.start_us + self.attack_us:
+            # A stronger input can raise the crest without postponing it.
+            if drive > self.target:
+                self.attack_us -= now - self.start_us
+                self.start_us, self.initial, self.target = now, level, drive
+            return
+        self.start_us, self.initial, self.target = now, level, drive
+        self.attack_us = round(period_us * _ATTACK)
+        self.release_us = round(period_us * _RELEASE)
+
 
 @dataclass
 class Band:
+    envelope: Envelope = field(default_factory=Envelope)
+    previous_transient: float = 0
     fast: float = 0
     baseline: float = 0
 
@@ -37,43 +83,68 @@ class Renderer:
         self.bands: dict[int, Band] = {}
         self.smoothed: list[float] = []
         self.energies: list[float] = []
-        self.last_peak = 0
+        self.upcoming: list[int] = []
+        self.previous_interval: int | None = None
+        self.peak_until = 0
         self.strength = 0.0
         self.beats = 0
         self.onsets = 0
-        self.future_beats = 0
         self.last_beat: int | None = None
 
     def queue(self, frame: VisualizerFrame) -> None:
         # Roles arrive independently, often with a whole beat schedule before spectrum.
-        if len(self.pending) >= 16384:
+        if len(self.pending) + self.future_beats >= 16384:
             raise BufferError("Sendspin feature queue limit reached")
-        heapq.heappush(self.pending, (frame.timestamp_us, next(self.sequence), frame))
         if frame.is_downbeat is not None:
-            self.future_beats += 1
+            heapq.heappush(self.upcoming, frame.timestamp_us)
+        if frame.spectrum is not None or frame.peak_strength is not None:
+            heapq.heappush(self.pending, (frame.timestamp_us, next(self.sequence), frame))
+
+    @property
+    def future_beats(self) -> int:
+        return len(self.upcoming)
+
+    def beat_interval(self, now: int) -> int:
+        """Read the local tempo from the next scheduled beat, even during tempo changes."""
+        if self.last_beat is not None:
+            if self.upcoming:
+                interval = self.upcoming[0] - self.last_beat
+            else:
+                interval = self.previous_interval
+            if interval and 250_000 <= interval <= 1_500_000 and now - self.last_beat < interval:
+                return interval
+        return _DEFAULT_BEAT_US
 
     def clear_beats(self) -> None:
         """Drop the old schedule without dropping queued spectrum and onset frames."""
-        self.pending = [item for item in self.pending if item[2].is_downbeat is None]
-        heapq.heapify(self.pending)
-        self.future_beats = self.beats = 0
+        self.upcoming.clear()
+        self.beats = 0
+        self.previous_interval = None
         self.last_beat = None
 
     def clear_from(self, timestamp_us: int) -> None:
         self.pending = [item for item in self.pending if item[0] < timestamp_us]
         heapq.heapify(self.pending)
-        self.future_beats = sum(f.is_downbeat is not None for _, _, f in self.pending)
+        self.upcoming = [ts for ts in self.upcoming if ts < timestamp_us]
+        heapq.heapify(self.upcoming)
 
-    def _advance(self, now: int) -> None:
+    def _advance(self, now: int) -> int:
+        while self.upcoming and self.upcoming[0] <= now:
+            beat = heapq.heappop(self.upcoming)
+            if self.last_beat is not None:
+                self.previous_interval = beat - self.last_beat
+            self.beats += 1
+            self.last_beat = beat
+
+        period_us = self.beat_interval(now)
+        if now >= self.peak_until:
+            self.strength = 0.0
         while self.pending and self.pending[0][0] <= now:
-            ts, _, frame = heapq.heappop(self.pending)
-            if frame.is_downbeat is not None:
-                self.future_beats -= 1
-                self.beats += 1
-                self.last_beat = ts
+            _, _, frame = heapq.heappop(self.pending)
             if frame.peak_strength is not None and frame.peak_strength >= 64:
-                self.strength = min(frame.peak_strength / 255, 1)
-                self.last_peak = ts
+                # Spectrum and onset callbacks can land on different ticks of the same attack.
+                self.strength = max(self.strength, min(frame.peak_strength / 255, 1))
+                self.peak_until = now + round(period_us * _ATTACK)
                 self.onsets += 1
             if frame.spectrum is not None:
                 values = [min(65535, max(0, x)) / 65535 for x in frame.spectrum]
@@ -82,9 +153,10 @@ class Renderer:
                 self.smoothed = values
                 self.energies = [math.sqrt(x) if x >= 0.05 else 0 for x in values]
 
+        return period_us
+
     def render(self, now: int, lamps: dict[int, Lamp]) -> list[LightColor]:
-        self._advance(now)
-        peak = self.strength * max(0.0, 1 - max(0, now - self.last_peak) / 250_000)
+        period_us = self._advance(now)
         n = len(lamps)
         usable = min(11, len(self.energies))
         # Smooth advances by 1/8 slot per beat. Use onsets if no beat grid is active.
@@ -93,14 +165,20 @@ class Renderer:
         position = step / 8 + now / 10_000_000
         result = []
         for index, (channel, lamp) in enumerate(sorted(lamps.items())):
-            pulse = peak
+            band = self.bands.setdefault(channel, Band())
+            transient = 0.0
             if self.energies:
                 lo = index * usable // n
                 hi = max(lo + 1, (index + 1) * usable // n)
                 bins = self.energies if n == 1 else self.energies[lo:hi]
-                transient = self.bands.setdefault(channel, Band()).transient(sum(bins) / len(bins))
-                multiplier = min(1.0, 0.60 + 0.25 * transient + 0.30 * peak)
-                pulse = (multiplier - 0.60) * 5 - 1
+                transient = band.transient(sum(bins) / len(bins))
+            # Preserve the existing spectrum and onset weights and signed brightness range.
+            drive = min(2.0, 1.25 * transient + 1.50 * self.strength)
+            # A sustained or falling spectrum must not keep restarting the release.
+            if self.strength or transient > band.previous_transient:
+                band.envelope.trigger(now, drive, period_us)
+            band.previous_transient = transient
+            pulse = band.envelope.level(now) - 1
             phase = (position + index / max(1, n - 1)) * math.pi / 2
             rgb = lamp.render(self.settings.variation, phase, pulse, self.settings.master)
             r, g, b = (int(max(0, min(v, 1)) * 65535) for v in rgb)
