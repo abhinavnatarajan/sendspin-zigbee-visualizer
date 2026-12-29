@@ -55,6 +55,21 @@ FIELDS = (
         100,
     ),
     Field(
+        "attack_percent",
+        "Attack (% of beat)",
+        "Time to reach peak brightness. At 120 BPM, 6% takes 30 ms. Set to 0 for an instant rise.",
+        6,
+        100,
+    ),
+    Field(
+        "release_percent",
+        "Release (% of beat)",
+        "Fade time after the peak. At 120 BPM, 80% takes 400 ms. Above 100% the fade spans beats.",
+        80,
+        200,
+        1,
+    ),
+    Field(
         "latency_ms",
         "Light output lead (ms)",
         "Send frames early to compensate for lighting delay. Large values need sufficient Sendspin buffering.",
@@ -65,7 +80,16 @@ FIELDS = (
 LIMITS = {f.key: f for f in FIELDS}
 
 
-type Values = dict[str, int | list[str]]
+RELEASE_CURVES = {
+    "accelerating": "Accelerating exponential — slow start, fast finish",
+    "exponential": "Exponential — fast start, long tail",
+    "linear": "Linear — even fade",
+    "two_stage": "Two-stage — quick dip, gentle tail",
+    "smooth": "S-curve — gentle start and finish",
+}
+DEFAULT_CURVE = "accelerating"
+
+type Values = dict[str, int | str | list[str]]
 
 
 def _validate(data: object) -> Values:
@@ -83,6 +107,10 @@ def _validate(data: object) -> Values:
             ):
                 raise ValueError("Invalid light selection")
             continue
+        if key == "release_curve":
+            if not isinstance(value, str) or value not in RELEASE_CURVES:
+                raise ValueError("Unknown release curve")
+            continue
         field = LIMITS.get(key)
         if field is None or type(value) is not int or not field.min <= value <= field.max:
             raise ValueError("Unknown field or invalid integer range")
@@ -93,6 +121,7 @@ class Settings:
     def __init__(self, values: Values | None = None):
         self.values: Values = {f.key: f.default for f in FIELDS}
         self.values["lights"] = []
+        self.values["release_curve"] = DEFAULT_CURVE
         self.apply({} if values is None else values)
 
     def apply(self, changes: Values) -> None:
@@ -102,5 +131,8 @@ class Settings:
         self.variation = LampVariation(
             **{k: values[k] for k in ("angle", "lightness", "chroma", "brightness")}
         )
+        self.attack = values["attack_percent"] / 100
+        self.release = values["release_percent"] / 100
+        self.release_curve = values["release_curve"]
         self.master = values["master"] / 100
         self.lead = values["latency_ms"] * 1000

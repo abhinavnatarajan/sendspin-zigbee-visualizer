@@ -15,14 +15,14 @@ from .bridge import ZigbeeBridge
 from .discovery import Discovery
 from .lamps import Lights
 from .runtime import Engine
-from .settings import FIELDS, Settings
+from .settings import DEFAULT_CURVE, FIELDS, RELEASE_CURVES, Settings
 
 if TYPE_CHECKING:
     from music_assistant_models.config_entries import ProviderConfig
 
 _DEFAULT = "ws://127.0.0.1:9999"
 _URL = "ziggurat_url"
-_CONTROLS = {"lights", *(f.key for f in FIELDS)}
+_CONTROLS = {"lights", "release_curve", *(f.key for f in FIELDS)}
 
 
 def _endpoint(value: str) -> str:
@@ -100,6 +100,21 @@ class LightingProvider(PluginProvider):
                     category="settings",
                 )
             )
+        entries.append(
+            ConfigEntry(
+                key="release_curve",
+                label="Release curve",
+                type=ConfigEntryType.STRING,
+                default_value=DEFAULT_CURVE,
+                options=[
+                    ConfigValueOption(value=value, title=label)
+                    for value, label in RELEASE_CURVES.items()
+                ],
+                immediate_apply=True,
+                category="settings",
+                description="Shape the fall from peak brightness. Changes apply to the next pulse.",
+            )
+        )
         return tuple(entries)
 
     async def handle_async_init(self) -> None:
@@ -109,7 +124,10 @@ class LightingProvider(PluginProvider):
         url = _endpoint(self.config.get_value(_URL, _DEFAULT))
         settings = Settings(
             {f.key: self.config.get_value(f.key, f.default) for f in FIELDS}
-            | {"lights": self.config.get_value("lights", []) or []}
+            | {
+                "lights": self.config.get_value("lights", []) or [],
+                "release_curve": self.config.get_value("release_curve", DEFAULT_CURVE),
+            }
         )
         discovery = Discovery(self.mass)
         engine = Engine(settings, lambda: Lights(discovery, url, list(settings.lights)))

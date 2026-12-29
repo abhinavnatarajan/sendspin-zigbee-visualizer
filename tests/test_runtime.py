@@ -19,6 +19,13 @@ def test_invalid_settings():
         {"angle": True},
         {"unknown": 1},
         {"master": 101},
+        {"attack_percent": -1},
+        {"attack_percent": 101},
+        {"release_percent": 0},
+        {"release_percent": 201},
+        {"attack_percent": True},
+        {"release_curve": "invalid"},
+        {"release_curve": []},
         [],
         {"chroma": 0, "angle": -1},
         {"lights": ["light.a"] * 2},
@@ -83,6 +90,76 @@ def test_tempo_envelope(period):
     assert brightness(period) == floor  # A scheduled beat alone never triggers brightness.
 
 
+@pytest.mark.parametrize(
+    ("curve", "halfway"),
+    [
+        ("accelerating", 0.73106),
+        ("exponential", 0.26894),
+        ("linear", 0.5),
+        ("two_stage", 0.19212),
+        ("smooth", 0.5),
+    ],
+)
+def test_release_curves(curve, halfway):
+    settings = Settings({"attack_percent": 0, "release_percent": 200, "release_curve": curve})
+    env = Envelope()
+    env.trigger(0, 1, 500_000, settings)
+    levels = [env.level(t) for t in range(0, 1_000_001, 10_000)]
+    assert levels[0] == 1
+    assert levels[-1] == 0
+    assert all(a > b for a, b in pairwise(levels))
+    assert levels[50] == pytest.approx(halfway, abs=1e-5)
+    if curve == "smooth":
+        assert levels[25] == pytest.approx(0.84375)
+        assert levels[75] == pytest.approx(0.15625)
+    if curve == "linear":
+        assert levels[25] == pytest.approx(0.75)
+        assert levels[75] == pytest.approx(0.25)
+
+
+def test_live_envelope_controls_preserve_the_current_fade():
+    settings = Settings({"attack_percent": 10, "release_percent": 50, "release_curve": "linear"})
+    renderer = Renderer(settings)
+    lamps = {0: Lamp(level=0.5)}
+    renderer.queue(VisualizerFrame(0, is_downbeat=True))
+    renderer.queue(VisualizerFrame(750_000, is_downbeat=False))
+    renderer.queue(VisualizerFrame(0, spectrum=[0] * 17, peak_strength=255))
+    floor = renderer.render(0, lamps)[0].red
+    crest = renderer.render(75_000, lamps)[0].red
+    assert crest > floor
+    settings.apply({"attack_percent": 0, "release_percent": 100, "release_curve": "exponential"})
+    mid = renderer.render(262_500, lamps)[0].red
+    assert mid == pytest.approx((floor + crest) / 2, abs=1)
+    assert renderer.render(450_000, lamps)[0].red == floor
+    renderer.queue(VisualizerFrame(750_000, peak_strength=255))
+    assert renderer.render(750_000, lamps)[0].red == crest
+    mid = renderer.render(1_125_000, lamps)[0].red
+    assert (mid - floor) / (crest - floor) == pytest.approx(0.269, abs=0.001)
+    assert renderer.render(1_500_000, lamps)[0].red == floor
+
+
+def test_long_attack_does_not_hold_old_peak_across_weaker_hits():
+    renderer = Renderer(Settings({"attack_percent": 100}))
+    lamps = {0: Lamp(level=0.5)}
+    renderer.queue(VisualizerFrame(0, spectrum=[0] * 17, peak_strength=255))
+    for ts in range(100_000, 1_000_000, 100_000):
+        renderer.queue(VisualizerFrame(ts, peak_strength=70))
+    frames = [renderer.render(t, lamps)[0].red for t in range(0, 1_000_000, 100_000)]
+    assert frames[0] < frames[4] < frames[5]
+    assert frames[5] > frames[6] > frames[7] > frames[8] > frames[9]
+    assert frames[9] == frames[0]
+
+
+def test_custom_attack_combines_onset_and_spectrum_until_crest():
+    renderer = Renderer(Settings({"attack_percent": 20}))
+    lamps = {0: Lamp(level=0.5)}
+    renderer.queue(VisualizerFrame(0, spectrum=[0] * 17, peak_strength=255))
+    renderer.queue(VisualizerFrame(50_000, spectrum=[65535] * 17))
+    renderer.render(0, lamps)
+    renderer.render(50_000, lamps)
+    assert renderer.render(100_000, lamps)[0].red / 65535 == pytest.approx(0.6, abs=2e-5)
+
+
 def test_local_tempo_and_schedule_reset():
     renderer = Renderer(Settings())
     for t in (1_150_000, 0, 750_000):
@@ -112,14 +189,15 @@ def test_invalid_beat_spacing_uses_default(interval):
 
 
 def test_retrigger_and_tempo_change_are_continuous():
+    settings = Settings()
     env = Envelope()
-    env.trigger(0, 1.5, 500_000)
+    env.trigger(0, 1.5, 500_000, settings)
     assert env.level(0) == 0
     before = env.level(130_000)
-    env.trigger(130_000, 0.5, 750_000)
+    env.trigger(130_000, 0.5, 750_000, settings)
     assert env.level(130_000) == before
     assert env.release_us == 400_000
-    env.trigger(130_000, 2, 750_000)
+    env.trigger(130_000, 2, 750_000, settings)
     assert env.level(130_000) == before
     assert env.level(175_000) == 2
     assert env.level(775_000) == 0

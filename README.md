@@ -31,9 +31,25 @@ Verify the Python path for your image. Restart Music Assistant and add **Sendspi
 
 The renderer uses each lamp's starting colour and brightness. Scheduled beats drive OKLCH colour movement. Spectrum and onset data drive brightness, with onset timing as a fallback for missing beat schedules. Album artwork is unused.
 
-Each lamp has its own brightness envelope. The gap between adjacent scheduled beats sets the timing for each new pulse. The attack takes 6% of a beat and the release takes 80%. At 120 BPM that means 30 ms up and 400 ms down. The rise is fast, then the light lingers near its peak before fading more quickly. Halfway through the release, about 73% of the pulse remains. A stronger hit starts from the current brightness. A weaker hit below that level lets the fade continue.
+### Brightness envelope
 
-The renderer accepts beat intervals from 250 to 1500 ms (40 to 240 BPM). It can use the previous interval for one beat at the end of a schedule. With no usable interval it falls back to 30 ms attack and 400 ms release. Scheduled beats set the timing. Audio onsets and spectrum changes determine when the lamps brighten and how far they rise.
+In the plugin settings, adjust **Attack**, **Release** and **Release curve** while music plays. Each lamp finishes its current pulse with the settings it started with. The next pulse uses the new values. A stronger hit can start another rise from the current level. A weaker hit below that level lets the fade continue.
+
+Both times are independent percentages of the interval between adjacent scheduled beats. At 120 BPM one beat lasts 500 ms, so a 6% attack takes 30 ms and an 80% release takes 400 ms. The release starts at the peak. When the percentages add up to more than 100%, successive pulses can overlap. To keep the lamps moving smoothly between kicks, try **8% attack, 90% release and S-curve**.
+
+The renderer accepts 40–240 BPM. It uses the last interval for one beat when a schedule ends, then uses 500 ms per beat until a usable schedule arrives. Spectrum changes and onsets determine the strength of each pulse.
+
+| Release curve | How the brightness falls | Pulse remaining halfway through release |
+| --- | --- | ---: |
+| Accelerating exponential (default) | Lingers near the peak, then drops faster | 73% |
+| Exponential | Drops quickly, then trails off | 27% |
+| Linear | Falls at a constant rate | 50% |
+| Two-stage | Drops sharply at first, then settles into a gentle tail | 19% |
+| S-curve | Starts gently, falls fastest in the middle and eases into the resting level | 50% |
+
+These percentages refer to the pulse above the quiet level. All curves reach that level at the selected release time unless another hit interrupts them.
+
+### Controls
 
 | Setting | Default | Effect |
 | --- | --- | --- |
@@ -42,6 +58,9 @@ The renderer accepts beat intervals from 250 to 1500 ms (40 to 240 BPM). It can 
 | Chroma | ±0% | Scales colour intensity relative to the starting chroma |
 | Brightness | ±10 points | Varies output around each lamp's current brightness |
 | Master brightness | 100% | Scales the final brightness |
+| Attack | 6% | Time to rise to the peak, from 0 to 100% of a beat |
+| Release | 80% | Time to fade from the peak, from 1 to 200% of a beat |
+| Release curve | Accelerating exponential | Shapes the fade while preserving its duration |
 | Light output lead | 20 ms | Compensates for lighting delay |
 
 The plugin reads ZHA device descriptors and light states through Music Assistant for discovery and playback. It sends lighting commands to the configured Ziggurat endpoint. Keep that endpoint on a trusted network. Standard Zigbee lights may respond more slowly than entertainment-capable lights.

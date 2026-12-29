@@ -36,6 +36,50 @@ async def test_config(host):
     assert not sendspin.server_api.is_external_player(bridge.client_id)
 
 
+async def test_live_envelope_controls(host):
+    instance, _ = host
+    config = instance.config
+    entries = {e.key: e for e in await instance.get_config_entries()}
+    assert entries["attack_percent"].range == (0, 100)
+    assert entries["release_percent"].range == (1, 200)
+    assert {o.value for o in entries["release_curve"].options} == {
+        "accelerating",
+        "linear",
+        "smooth",
+        "two_stage",
+        "exponential",
+    }
+    await instance.handle_async_init()
+    bridge = instance._bridge
+    engine = bridge.engine
+    settings = engine.settings
+    assert (settings.attack, settings.release, settings.release_curve) == (
+        0.06,
+        0.8,
+        "accelerating",
+    )
+    changes = {"attack_percent": 0, "release_percent": 120, "release_curve": "smooth"}
+    await instance.update_config(config, config.update(changes))
+    assert instance._bridge is bridge
+    assert engine.renderer.settings is settings
+    assert (settings.attack, settings.release, settings.release_curve) == (0, 1.2, "smooth")
+    saved = ProviderConfig.parse(
+        list(entries.values()),
+        {
+            "domain": instance.domain,
+            "instance_id": instance.instance_id,
+            "type": "plugin",
+            "values": {key: config.get_value(key) for key in changes},
+        },
+    )
+    saved.validate()
+    await instance.unload()
+    instance.config = saved
+    await instance.handle_async_init()
+    restored = instance._bridge.engine.settings
+    assert (restored.attack, restored.release, restored.release_curve) == (0, 1.2, "smooth")
+
+
 async def test_offline_selection(host):
     instance, _ = host
     instance.mass.config.get_raw_provider_config_value.return_value = ["light.test"]

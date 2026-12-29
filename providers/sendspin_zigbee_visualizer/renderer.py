@@ -15,12 +15,30 @@ from aiosendspin.models.visualizer import VisualizerFrame
 
 from .lamp import Lamp
 from .models import LightColor
-from .settings import Settings
+from .settings import DEFAULT_CURVE, Settings
 
 _DEFAULT_BEAT_US = 500_000
-_ATTACK = 0.06
-_RELEASE = 0.80
-_RELEASE_CURVE = 2.0
+
+
+def _exponential(t: float, rate: float) -> float:
+    """Normalise the exponential to hit both endpoints within the selected duration."""
+    return 1 - math.expm1(rate * t) / math.expm1(rate)
+
+
+def _remaining(t: float, curve: str) -> float:
+    """Return the fraction of the brightness excursion left at release progress t."""
+    if curve == "accelerating":
+        return _exponential(t, 2.0)
+    if curve == "exponential":
+        return _exponential(t, -2.0)
+    if curve == "linear":
+        return 1 - t
+    if curve == "two_stage":
+        # Blend a fast recovery with a slower tail, like a dual-time-constant detector.
+        return 0.5 * _exponential(t, -10.0) + 0.5 * _exponential(t, -1.0)
+    if curve == "smooth":
+        return 1 - t * t * (3 - 2 * t)
+    raise ValueError(f"Unknown release curve {curve!r}")
 
 
 @dataclass
@@ -32,6 +50,7 @@ class Envelope:
     target: float = 0
     attack_us: int = 0
     release_us: int = 0
+    curve: str = DEFAULT_CURVE
 
     def level(self, now: int) -> float:
         elapsed = max(0, now - self.start_us)
@@ -42,11 +61,9 @@ class Envelope:
         elapsed -= self.attack_us
         if elapsed >= self.release_us:
             return 0.0
-        # Reverse the exponential so the fall accelerates towards the floor.
-        t = elapsed / self.release_us
-        return self.target * (1 - math.expm1(_RELEASE_CURVE * t) / math.expm1(_RELEASE_CURVE))
+        return self.target * _remaining(elapsed / self.release_us, self.curve)
 
-    def trigger(self, now: int, drive: float, period_us: int) -> None:
+    def trigger(self, now: int, drive: float, period_us: int, settings: Settings) -> None:
         """Retrigger from the current level, retaining the timing of an existing tail."""
         level = self.level(now)
         if drive <= level:
@@ -58,8 +75,9 @@ class Envelope:
                 self.start_us, self.initial, self.target = now, level, drive
             return
         self.start_us, self.initial, self.target = now, level, drive
-        self.attack_us = round(period_us * _ATTACK)
-        self.release_us = round(period_us * _RELEASE)
+        self.attack_us = round(period_us * settings.attack)
+        self.release_us = round(period_us * settings.release)
+        self.curve = settings.release_curve
 
 
 @dataclass
@@ -137,14 +155,11 @@ class Renderer:
             self.last_beat = beat
 
         period_us = self.beat_interval(now)
-        if now >= self.peak_until:
-            self.strength = 0.0
+        new_peak = 0.0
         while self.pending and self.pending[0][0] <= now:
             _, _, frame = heapq.heappop(self.pending)
             if frame.peak_strength is not None and frame.peak_strength >= 64:
-                # Spectrum and onset callbacks can land on different ticks of the same attack.
-                self.strength = max(self.strength, min(frame.peak_strength / 255, 1))
-                self.peak_until = now + round(period_us * _ATTACK)
+                new_peak = max(new_peak, min(frame.peak_strength / 255, 1))
                 self.onsets += 1
             if frame.spectrum is not None:
                 values = [min(65535, max(0, x)) / 65535 for x in frame.spectrum]
@@ -153,6 +168,13 @@ class Renderer:
                 self.smoothed = values
                 self.energies = [math.sqrt(x) if x >= 0.05 else 0 for x in values]
 
+        # Combine spectrum and onset ticks during attack. A long attack must not let
+        # successive weaker hits extend the strongest onset indefinitely.
+        if new_peak:
+            self.strength = new_peak
+            self.peak_until = now + round(period_us * self.settings.attack)
+        elif now >= self.peak_until:
+            self.strength = 0.0
         return period_us
 
     def render(self, now: int, lamps: dict[int, Lamp]) -> list[LightColor]:
@@ -176,7 +198,7 @@ class Renderer:
             drive = min(2.0, 1.25 * transient + 1.50 * self.strength)
             # A sustained or falling spectrum must not keep restarting the release.
             if self.strength or transient > band.previous_transient:
-                band.envelope.trigger(now, drive, period_us)
+                band.envelope.trigger(now, drive, period_us, self.settings)
             band.previous_transient = transient
             pulse = band.envelope.level(now) - 1
             phase = (position + index / max(1, n - 1)) * math.pi / 2
