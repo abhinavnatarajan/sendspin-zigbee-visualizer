@@ -2,11 +2,17 @@
   "type": "plugin",
   "domain": "sendspin_zigbee_visualizer",
   "name": "Sendspin Zigbee Visualizer",
-  "description": "Configure the local Sendspin Zigbee Visualizer service, show pairing codes and share ZHA light details and states with it through the Home Assistant provider.",
-  "codeowners": ["@abhinavnatarajan"],
+  "description": "Sync ZHA colour lights with Music Assistant playback using Sendspin beats and spectrum data. Requires the Home Assistant provider and Ziggurat v2.",
+  "codeowners": [
+    "@abhinavnatarajan"
+  ],
   "stage": "beta",
   "icon": "lightbulb-group",
-  "provides": [],
+  "provides": [
+    "visualizer"
+  ],
   "requirements": [],
-  "multi_instance": false
+  "multi_instance": false,
+  "depends_on": "sendspin",
+  "documentation": "https://github.com/abhinavnatarajan/sendspin-zigbee-visualizer#readme"
 }

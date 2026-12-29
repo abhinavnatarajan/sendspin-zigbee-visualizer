@@ -1,19 +1,13 @@
-"""Serve a filtered ZHA snapshot using Music Assistant's Home Assistant provider."""
+"""Read a filtered ZHA snapshot using Music Assistant's Home Assistant provider."""
 
 from __future__ import annotations
 
 import asyncio
-import hmac
-import logging
 import re
 from typing import TYPE_CHECKING, Any
 
-from aiohttp import web
-
 if TYPE_CHECKING:
     from music_assistant.mass import MusicAssistant
-
-_LOG = logging.getLogger(__name__)
 
 
 def _fields(source: dict[str, Any], *names: str) -> dict[str, Any]:
@@ -75,32 +69,16 @@ async def _snapshot(provider: Any) -> dict[str, Any]:
     return {"devices": devices, "states": states}
 
 
-def application(mass: MusicAssistant, token: str) -> web.Application:
-    """Authenticate both routes and look up the provider again after every reconnect."""
-    if not token or not token.isascii() or not token.isprintable():
-        raise ValueError("Invalid companion credential")
-    authorization = f"Bearer {token}".encode()
-    app = web.Application()
+class Discovery:
+    """Resolve the current provider on each call, including after HA reconnects."""
 
-    async def handle(request: web.Request) -> web.Response:
-        if not hmac.compare_digest(
-            request.headers.get("Authorization", "").encode(), authorization
-        ):
-            raise web.HTTPUnauthorized()
-        provider = mass.get_provider("hass")
-        connected = bool(getattr(getattr(provider, "hass", None), "connected", False))
-        if request.path == "/health":
-            return web.json_response({"ha_connected": connected})
-        if not connected:
-            raise web.HTTPServiceUnavailable(text="Home Assistant provider disconnected")
-        try:
-            async with asyncio.timeout(10):
-                snapshot = await _snapshot(provider)
-            return web.json_response(snapshot, headers={"Cache-Control": "no-store"})
-        except Exception as error:  # noqa: BLE001 - keep upstream errors and credentials private
-            _LOG.warning("ZHA discovery failed (%s)", type(error).__name__)
-            raise web.HTTPServiceUnavailable(text="ZHA discovery failed") from None
+    def __init__(self, mass: MusicAssistant):
+        self.mass = mass
 
-    app.router.add_get("/health", handle)
-    app.router.add_get("/snapshot", handle)
-    return app
+    async def snapshot(self):
+        provider = self.mass.get_provider("hass")
+        if not getattr(getattr(provider, "hass", None), "connected", False):
+            raise ConnectionError("Home Assistant provider disconnected")
+        async with asyncio.timeout(10):
+            data = await _snapshot(provider)
+        return data["devices"], data["states"]

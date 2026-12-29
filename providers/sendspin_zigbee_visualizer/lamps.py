@@ -8,7 +8,7 @@ import re
 from contextlib import AsyncExitStack
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
-from .companion import Companion
+from .discovery import Discovery
 from .entertainment import Entertainment
 from .frames import (
     CLUSTER_COLOR,
@@ -118,8 +118,8 @@ class Lights:
     # Cover concurrent starts in this event loop before lamps report active streaming.
     _claimed: ClassVar[set[str]] = set()
 
-    def __init__(self, companion: Companion, ziggurat_url: str, entities: list[str]) -> None:
-        self._companion = companion
+    def __init__(self, discovery: Discovery, ziggurat_url: str, entities: list[str]) -> None:
+        self._discovery = discovery
         if any(not re.fullmatch(r"light\.[a-z0-9_]+", e) for e in entities):
             raise ValueError("Invalid Home Assistant light entity")
         if len(set(entities)) != len(entities):
@@ -135,7 +135,7 @@ class Lights:
 
     async def options(self) -> dict[str, tuple[str, str]]:
         """Map eligible entity IDs to a display label and physical device without radio writes."""
-        devices, states = await self._companion.snapshot()
+        devices, states = await self._discovery.snapshot()
         options = {}
         for device in devices:
             for mapping in device.get("entities") or []:
@@ -162,7 +162,7 @@ class Lights:
         """Resolve selected lamps at playback start."""
         if not self._entities:
             return []
-        devices, states = await self._companion.snapshot()
+        devices, states = await self._discovery.snapshot()
         by_entity = {
             e["entity_id"]: device
             for device in devices

@@ -1,8 +1,0 @@
-[Unit]
-Description=Sync Music Assistant companion from the running Sendspin visualizer
-After=podman-auto-update.service
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/python3 /usr/local/libexec/sendspin-companion-sync.py
-TimeoutStartSec=12min

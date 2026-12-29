@@ -6,43 +6,24 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
-from contextlib import asynccontextmanager
 
 from aiosendspin.models.visualizer import VisualizerFrame
 
-from .lamp import Lamp
-from .models import LightColor
 from .renderer import Renderer
 from .settings import Settings
 
 _LOG = logging.getLogger(__name__)
 
 
-class Probe:
-    """Simulate one channel without authenticating to HA or opening a radio session."""
-
-    def __init__(self):
-        self.lamps = {0: Lamp(level=0.5)}
-
-    def send(self, colors: list[LightColor]) -> None:
-        pass
-
-
-@asynccontextmanager
-async def probe():
-    yield Probe()
-
-
 class Engine:
-    def __init__(self, settings: Settings, output: Callable = probe):
+    def __init__(self, settings: Settings, output: Callable):
         self.settings = settings
         self.output = output
         self.renderer = Renderer(settings)
         self.now_us = lambda: time.monotonic_ns() // 1000
         self.changed = asyncio.Event()
         self.active = False
-        self.connected = False
-        self.pairing_code: str | None = None
+        self.tick = asyncio.Event()
         self.streaming = False
         self.routes = {}
         self.generation = 0
@@ -56,19 +37,8 @@ class Engine:
         self.generation += 1
         self.renderer.bands.clear()
         self.changed.set()
+        self.tick.set()
         self.error = None
-
-    def status(self):
-        return {
-            "probe": self.output is probe,
-            "connected": self.connected,
-            "active": self.active,
-            "rendering": self.streaming,
-            "features": self.counts.copy(),
-            "lights": self.routes.copy(),
-            "selected_lights": self.settings.lights,
-            "error": self.error,
-        }
 
     def clock(self, now_us: Callable[[], int]) -> None:
         self.now_us = now_us
@@ -80,18 +50,11 @@ class Engine:
         self.error = None
         self.counts = dict.fromkeys(self.counts, 0)
         self.changed.set()
-        _LOG.info("Visualizer started (%s)", "probe" if self.output is probe else "live")
+        self.tick.set()
 
     def clear(self) -> None:
         self.renderer = Renderer(self.settings)
         self.first_us = self.latest_us = None
-
-    def clear_from(self, timestamp_us: int) -> None:
-        self.renderer.clear_from(timestamp_us)
-        if self.first_us is not None and self.first_us >= timestamp_us:
-            self.first_us = self.latest_us = None
-        elif self.latest_us is not None:
-            self.latest_us = min(timestamp_us, self.latest_us)
 
     def frame(self, frame: VisualizerFrame) -> None:
         if not self.active:
@@ -117,6 +80,7 @@ class Engine:
         self.generation += 1
         self.clear()
         self.changed.set()
+        self.tick.set()
         _LOG.info("Visualizer stopped. Session totals %s", self.counts)
 
     async def _session(self, generation: int) -> None:
@@ -125,9 +89,12 @@ class Engine:
             self.error = None
             self.routes = getattr(stream, "routes", {})
             self.streaming = bool(stream.lamps)
-            deadline = loop.time()
-            last_data = deadline
+            last_data = loop.time()
             while self.active and self.generation == generation:
+                await self.tick.wait()
+                self.tick.clear()
+                if not self.active or self.generation != generation:
+                    break
                 now = self.now_us() + self.settings.lead
                 if self.latest_us is not None and now <= self.latest_us + 2_000_000:
                     last_data = loop.time()
@@ -140,8 +107,6 @@ class Engine:
                     _LOG.info("Spectrum stalled, releasing lamps")
                     self.clear()
                     return
-                deadline = max(deadline + 1 / 30, loop.time())
-                await asyncio.sleep(deadline - loop.time())
 
     async def run(self) -> None:
         delay = 1

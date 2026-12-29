@@ -118,8 +118,8 @@ SOFTWARE.
 
 Sendspin Zigbee Visualizer derives its Smooth/Lamp renderer from Music Assistant
 server 2.11.1, music_assistant/providers/sendspin_lights, with the local
-lamp-palette changes. The renderer has been separated from the host,
-simplified for ZHA and adapted to external Sendspin frames. Upstream
+lamp-palette changes. The renderer has been adapted for ZHA lamps and native
+Sendspin light bridge callbacks. Upstream
 notice text above is retained for attribution; no service keys or
 bundled models are included.
 

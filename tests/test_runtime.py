@@ -1,45 +1,35 @@
-"""Exercise renderer timing, restoration, and loopback configuration together."""
+"""Exercise renderer timing, restoration, and live configuration together."""
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
 
 import pytest
 from aiosendspin.models.visualizer import VisualizerFrame
-
 from sendspin_zigbee_visualizer.lamp import Lamp
 from sendspin_zigbee_visualizer.renderer import Renderer
 from sendspin_zigbee_visualizer.runtime import Engine
-from sendspin_zigbee_visualizer.settings import Settings, application
+from sendspin_zigbee_visualizer.settings import Settings
 
 
-async def test_settings_api(tmp_path, aiohttp_client):
-    settings = Settings(tmp_path / "settings.json")
-    token = "1" * 64
-    client = await aiohttp_client(application(settings, token, dict))
-    headers = {"Authorization": "Bearer " + token}
-    assert (await client.get("/settings")).status == 401
+def test_invalid_settings():
+    settings = Settings()
     for payload in (
         {"angle": True},
         {"unknown": 1},
         {"master": 101},
         [],
         {"chroma": 0, "angle": -1},
+        {"lights": ["light.a"] * 2},
+        {"lights": [1]},
+        {"lights": "light.a"},
     ):
-        assert (await client.patch("/settings", headers=headers, json=payload)).status == 400
+        with pytest.raises((TypeError, ValueError)):
+            settings.apply(payload)
     assert settings.variation.angle == 15
-    await asyncio.gather(
-        *(
-            client.patch("/settings", headers=headers, json=values)
-            for values in ({"angle": 0}, {"master": 30})
-        )
-    )
-    saved = Settings(settings.path)
-    assert saved.variation.angle == 0
-    assert saved.master == 0.3
 
 
-def test_smooth_and_beats(tmp_path):
-    settings = Settings(tmp_path / "settings.json")
+def test_smooth_and_beats():
+    settings = Settings()
     lamps = {0: Lamp(level=0.3), 1: Lamp(level=0.7)}
     outputs = []
     for beats in [True, False]:
@@ -61,8 +51,8 @@ def test_smooth_and_beats(tmp_path):
     assert outputs[0] == outputs[1]
 
 
-def test_colour_schedule_and_seek(tmp_path):
-    settings = Settings(tmp_path / "settings.json")
+def test_colour_schedule_and_seek():
+    settings = Settings()
     lamps = {0: Lamp.capture((255, 150, 95), 128)}
     renderer = Renderer(settings)
     for n in range(5):
@@ -77,7 +67,7 @@ def test_colour_schedule_and_seek(tmp_path):
     assert renderer.render(600_000, lamps)[0].red == after.red
 
 
-async def test_session_lifecycle(tmp_path):
+async def test_session_lifecycle():
     events = []
 
     class Light:
@@ -98,9 +88,10 @@ async def test_session_lifecycle(tmp_path):
     async def wait_for(predicate):
         async with asyncio.timeout(2):
             while not predicate():
+                engine.tick.set()
                 await asyncio.sleep(0.01)
 
-    settings = Settings(tmp_path / "settings.json")
+    settings = Settings()
     engine = Engine(settings, output)
     engine.clock(lambda: 100_000)
     worker = asyncio.create_task(engine.run())
@@ -109,10 +100,10 @@ async def test_session_lifecycle(tmp_path):
         engine.frame(VisualizerFrame(140_000, spectrum=[0] * 17))
         await wait_for(lambda: engine.streaming)
         assert events == ["start"]
-        await settings.patch({"latency_ms": 50})
+        settings.apply({"latency_ms": 50})
         await wait_for(lambda: len(events) > 1)
         assert events[1] / 65535 == pytest.approx(0.20, abs=2e-5)
-        await settings.patch({"master": 0})
+        settings.apply({"master": 0})
         await wait_for(lambda: events[-1] == 0)
         engine.stop()
         await wait_for(lambda: events[-1] == "restore")
@@ -123,10 +114,10 @@ async def test_session_lifecycle(tmp_path):
             await worker
 
 
-async def test_live_selection_changes(tmp_path, aiohttp_client):
+async def test_live_selection_changes():
     from types import SimpleNamespace
 
-    settings = Settings(tmp_path / "settings.json")
+    settings = Settings()
     events = []
 
     @asynccontextmanager
@@ -142,40 +133,28 @@ async def test_live_selection_changes(tmp_path, aiohttp_client):
             if selection:
                 events.append(("restore", selection))
 
-    async def discover():
-        return {"light.a": ("A", "1"), "light.b": ("B", "2"), "light.alias": ("Alias", "2")}
-
     async def until(count):
         async with asyncio.timeout(2):
             while len(events) < count:
                 await asyncio.sleep(0.01)
 
     engine = Engine(settings, output)
-    token = "t" * 40
-    client = await aiohttp_client(
-        application(settings, token, engine.status, discover, engine.reselect)
-    )
 
-    async def select(ids):
-        return (
-            await client.patch(
-                "/settings", headers={"Authorization": "Bearer " + token}, json={"lights": ids}
-            )
-        ).status
+    def select(ids):
+        settings.apply({"lights": ids})
+        engine.reselect()
 
     engine.clock(lambda: 100_000)
     worker = asyncio.create_task(engine.run())
     try:
         engine.start()
         engine.frame(VisualizerFrame(100_000, spectrum=[0] * 17))
-        for bad in ("light.a", ["light.unknown"], ["light.a"] * 2, ["light.b", "light.alias"], [1]):
-            assert await select(bad) == 400
         assert settings.lights == () and not engine.streaming
-        assert await select(["light.a"]) == 200
+        select(["light.a"])
         await until(1)
-        assert await select(["light.b"]) == 200
+        select(["light.b"])
         await until(3)
-        assert await select([]) == 200
+        select([])
         await until(4)
         assert events == [
             ("start", ("light.a",)),

@@ -1,6 +1,6 @@
 """Lamp-only adaptation of Music Assistant 2.11.1 sendspin_lights/analyzer.py.
 
-Apache-2.0. Replaces the internal bridge and palette modes with a bounded
+Apache-2.0. Uses a bounded
 timestamp queue and the lamp-palette fork's Smooth envelope and OKLCH motion.
 """
 
@@ -51,6 +51,13 @@ class Renderer:
         heapq.heappush(self.pending, (frame.timestamp_us, next(self.sequence), frame))
         if frame.is_downbeat is not None:
             self.future_beats += 1
+
+    def clear_beats(self) -> None:
+        """Drop the old schedule without dropping queued spectrum and onset frames."""
+        self.pending = [item for item in self.pending if item[2].is_downbeat is None]
+        heapq.heapify(self.pending)
+        self.future_beats = self.beats = 0
+        self.last_beat = None
 
     def clear_from(self, timestamp_us: int) -> None:
         self.pending = [item for item in self.pending if item[0] < timestamp_us]

@@ -1,4 +1,4 @@
-"""Exercise HA discovery over loopback, simulating only the Zigbee hardware."""
+"""Exercise ZHA discovery, simulating only the Zigbee hardware."""
 
 import asyncio
 import struct
@@ -6,9 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from aiohttp import web
-
 from sendspin_zigbee_visualizer import frames, lamps
-from sendspin_zigbee_visualizer.companion import Companion
 from sendspin_zigbee_visualizer.lamp import Lamp
 from sendspin_zigbee_visualizer.lamps import Lights
 from sendspin_zigbee_visualizer.models import LightColor, Target
@@ -41,20 +39,12 @@ def states():
 
 
 @pytest.fixture
-async def ha(aiohttp_server, states):
-    async def snapshot(request):
-        if request.headers.get("Authorization") != "Bearer test-token":
-            raise web.HTTPUnauthorized()
-        data = [
-            device("light.second", IEEE.upper(), "0x1234"),
-            device("light.first", IEEE[:-1] + "9", 77),
-        ]
-        return web.json_response({"devices": data, "states": states})
-
-    app = web.Application()
-    app.router.add_get("/snapshot", snapshot)
-    server = await aiohttp_server(app)
-    return Companion(str(server.make_url("/")), "test-token")
+def ha(states):
+    data = [
+        device("light.second", IEEE.upper(), "0x1234"),
+        device("light.first", IEEE[:-1] + "9", 77),
+    ]
+    return MagicMock(snapshot=AsyncMock(return_value=(data, states)))
 
 
 @pytest.fixture
@@ -94,10 +84,7 @@ async def test_all_off_no_stream(ha, states, sessions):
     sessions.assert_not_called()
 
 
-async def test_auth_and_unavailable_are_fail_closed(ha, states, sessions):
-    with pytest.raises(RuntimeError, match="rejected"):
-        async with Lights(Companion(str(ha.url), "incorrect"), ZIGGURAT, ENTITIES):
-            pytest.fail()
+async def test_unavailable_fails_closed(ha, states, sessions):
     states["light.first"]["s"] = "unavailable"
     with pytest.raises(RuntimeError, match="unavailable"):
         async with Lights(ha, ZIGGURAT, ENTITIES):
