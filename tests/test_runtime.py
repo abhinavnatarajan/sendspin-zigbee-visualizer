@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager, suppress
 
 import pytest
 from aiosendspin.models.visualizer import VisualizerFrame
+
 from sendspin_zigbee_visualizer.lamp import Lamp
 from sendspin_zigbee_visualizer.renderer import Renderer
 from sendspin_zigbee_visualizer.runtime import Engine

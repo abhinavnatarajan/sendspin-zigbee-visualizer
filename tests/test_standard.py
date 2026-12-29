@@ -5,6 +5,7 @@ import struct
 from types import SimpleNamespace
 
 import pytest
+
 from sendspin_zigbee_visualizer.models import LightColor, Target
 from sendspin_zigbee_visualizer.standard import Standard
 

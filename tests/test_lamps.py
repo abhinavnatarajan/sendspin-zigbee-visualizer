@@ -1,12 +1,11 @@
 """Exercise ZHA discovery, simulating only the Zigbee hardware."""
 
 import asyncio
-import struct
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from aiohttp import web
-from sendspin_zigbee_visualizer import frames, lamps
+
+from sendspin_zigbee_visualizer import lamps
 from sendspin_zigbee_visualizer.lamp import Lamp
 from sendspin_zigbee_visualizer.lamps import Lights
 from sendspin_zigbee_visualizer.models import LightColor, Target
@@ -165,64 +164,10 @@ async def test_mixed_failure_unwinds_both(ha, states, sessions, monkeypatch):
     assert not Lights._claimed
 
 
-async def test_mixed_group_over_one_socket(ha, states, aiohttp_server):
+async def test_mixed_group_over_one_socket(ha, states, radio):
     """Exercise both real backends from ZHA discovery to acknowledged restoration."""
     states["light.first"]["s"] = "on"
-    connections = []
-    writes = []
-    attrs = {
-        6: "0000 00 10 01",
-        8: "0000 00 20 44",
-        768: "0a40 00 19 0800 0800 00 30 01 0300 00 21 1234 0400 00 21 5678",
-        0xFC01: "0100 00 10 00 0500 00 20 fe",
-        0xFC03: "0200 86",
-    }
-
-    async def socket(request):
-        ws = web.WebSocketResponse()
-        await ws.prepare(request)
-        connections.append(ws)
-        await ws.send_bytes(bytes([0, 3, 0, 2, 1]))
-        async for msg in ws:
-            _, word, ack, nwk, _, _, cluster, src, ep, _, _, _, _, size = struct.unpack_from(
-                "<BHBH8sHHBBBBbBH", msg.data
-            )
-            assert ep == {77: 3, 0x1234: 17}[nwk]
-            header, payload = frames.parse_zcl(msg.data[-size:])
-            await ws.send_bytes(struct.pack("<BHB", 0x30, word | 1, 0))
-            await ws.send_bytes(struct.pack("<BHB", 0x11, word | 3, 0))
-            if ack:
-                await ws.send_bytes(struct.pack("<BHB", 0x12, word | 3, 0))
-            if header.cluster_specific:
-                writes.append((nwk, cluster, header.command, payload, ack))
-                continue
-            prefix = bytes.fromhex("0c 0b10") if cluster >= 0xFC00 else bytes([8])
-            reply = prefix + bytes([header.tsn, 1]) + bytes.fromhex(attrs[cluster])
-            await ws.send_bytes(
-                struct.pack(
-                    "<BHHHBHHHBBBbH",
-                    0x10,
-                    3,
-                    nwk,
-                    0,
-                    0,
-                    0,
-                    260,
-                    cluster,
-                    ep,
-                    src,
-                    121,
-                    -50,
-                    len(reply),
-                )
-                + reply
-            )
-        return ws
-
-    app = web.Application()
-    app.router.add_get("/", socket)
-    peer = await aiohttp_server(app)
-    url = str(peer.make_url("/").with_scheme("ws"))
+    url, connections, writes = radio
     async with asyncio.timeout(5):
         async with Lights(ha, url, ENTITIES) as lights:
             assert lights.routes == {

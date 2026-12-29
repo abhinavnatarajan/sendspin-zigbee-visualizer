@@ -5,6 +5,7 @@ import struct
 
 import pytest
 from aiohttp import web
+
 from sendspin_zigbee_visualizer.transport import Reply, Transport, ZigguratError
 
 

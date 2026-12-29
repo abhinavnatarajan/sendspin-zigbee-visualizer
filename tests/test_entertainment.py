@@ -5,6 +5,7 @@ import struct
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+
 from sendspin_zigbee_visualizer import frames as zcl
 from sendspin_zigbee_visualizer.entertainment import Entertainment, LightsBusyError
 from sendspin_zigbee_visualizer.models import LightColor, Target, to_xy

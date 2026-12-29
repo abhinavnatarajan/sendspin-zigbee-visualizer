@@ -5,6 +5,7 @@ import pytest
 pytest.importorskip("music_assistant")
 from music_assistant_models.config_entries import ProviderConfig
 from music_assistant_models.errors import SetupFailedError
+
 from sendspin_zigbee_visualizer.provider import _endpoint
 
 
