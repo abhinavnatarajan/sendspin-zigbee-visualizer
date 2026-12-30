@@ -2,7 +2,7 @@
   "type": "plugin",
   "domain": "sendspin_zigbee_visualizer",
   "name": "Sendspin Zigbee Visualizer",
-  "description": "Sync ZHA colour lights with Music Assistant playback using Sendspin beats and spectrum data. Requires the Home Assistant provider and Ziggurat v2.",
+  "description": "Make ZHA lights pulse with music. Group the light player with a Sendspin speaker. Requires Home Assistant and Ziggurat v2.",
   "codeowners": [
     "@abhinavnatarajan"
   ],
@@ -14,5 +14,5 @@
   "requirements": [],
   "multi_instance": false,
   "depends_on": "sendspin",
-  "documentation": "https://github.com/abhinavnatarajan/sendspin-zigbee-visualizer#readme"
+  "documentation": "https://github.com/abhinavnatarajan/sendspin-zigbee-visualizer/blob/integrated-provider/README.md"
 }

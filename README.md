@@ -1,81 +1,66 @@
 # Sendspin Zigbee Visualizer
 
-A Music Assistant plugin that turns selected ZHA colour lamps into one groupable Sendspin light player. The plugin runs inside Music Assistant. It needs no visualizer container, pairing code, separate Home Assistant token or additional listening ports.
+Sendspin Zigbee Visualizer makes your Zigbee lamps brighten, fade and change colour in time with music playing in Music Assistant. Choose a starting colour and brightness for each lamp. A kick drum can make the lights pulse together. A bass line can brighten one lamp more than another.
 
-**Development version 0.6.0.** This plugin has not been submitted to the Music Assistant community catalog. For the previous standalone deployment, see the [v0.5.1 guide](https://github.com/abhinavnatarajan/sendspin-zigbee-visualizer/blob/v0.5.1/README.md).
+The plugin runs inside Music Assistant and adds one **light player** for all the lamps you select. Group the light player with a Sendspin speaker to choose which music the lamps follow. Your speaker continues to play the audio.
 
-## Requirements
+**Beta version 0.6.0** is available for [manual installation](docs/installation.md#install-the-integrated-provider) on the `integrated-provider` branch. If you use the older standalone container, see the [v0.5.1 guide](https://github.com/abhinavnatarajan/sendspin-zigbee-visualizer/blob/v0.5.1/README.md) or [migrate to the integrated plugin](docs/installation.md#migrate-from-the-standalone-visualizer).
 
-- Music Assistant with its Sendspin provider enabled. The integration uses the same in-process light bridge as Music Assistant's built-in lighting plugins. The reference server version is 2.11.1.
-- The Music Assistant Home Assistant provider connected to a Home Assistant instance running ZHA.
-- Ziggurat v2 serving the same Zigbee network as ZHA. Music Assistant must be able to reach its WebSocket endpoint.
-- ZHA colour lights exposing On/Off, Level Control and Color Control on a single identifiable endpoint. The plugin selects the vendor entertainment protocol on supported devices and standard Zigbee commands on other compatible lights.
+[Installation and updates](docs/installation.md) · [Settings and examples](docs/lighting.md) · [Troubleshooting](docs/troubleshooting.md) · [Development and review](CONTRIBUTING.md)
 
-## Install from source
+## Will it work with my setup?
 
-Use a development Music Assistant server with the absolute path to this checkout's `providers` directory passed via `--dev-providers-dir`. For a container installation, an alternative is to mount the **whole** provider folder read-only into the server's providers directory. For example, add this volume to the existing Music Assistant service using the Python 3.14 image.
+Check these four requirements before installing the plugin.
 
-```yaml
-volumes:
-  - ./providers/sendspin_zigbee_visualizer:/app/venv/lib/python3.14/site-packages/music_assistant/providers/sendspin_zigbee_visualizer:ro
-```
+| You need | How to check |
+| --- | --- |
+| **Music Assistant** with Sendspin | Play a track through Music Assistant's web player. You can use the web player for the first test even if you normally listen on another speaker. |
+| **Home Assistant** connected to Music Assistant | In Music Assistant, open **Settings → System → Home Assistant**. Check that Music Assistant can reach the Home Assistant server that manages the lamps. |
+| **Zigbee Home Automation (ZHA)** using **Ziggurat v2** | Check which radio connection ZHA uses. The visualizer sends lighting commands through the Ziggurat server that runs your Zigbee network. |
+| At least one **ZHA colour light** | In Home Assistant, check that ZHA manages the lamp and that you can change its colour and brightness. For a standard Zigbee lamp, the lamp must support XY colour commands. [Check lamp compatibility](docs/installation.md#check-your-lamps). |
 
-Verify the Python path for your image. Restart Music Assistant and add **Sendspin Zigbee Visualizer** under plugins. Use only one installation of this domain. A manually mounted plugin runs with the server's privileges. Review the source before installation.
+**If ZHA connects directly to a USB radio**, read the [Zigbee network requirements](docs/installation.md#check-the-zigbee-network) before installing. The visualizer depends on Ziggurat for lamp control. The lamp picker lists colour lights that ZHA manages.
 
-## Configure and play
+## Try one lamp
 
-1. Open the plugin settings and enter the Ziggurat URL. The default `ws://127.0.0.1:9999` works when Ziggurat is reachable through Music Assistant's loopback interface. On a private container network use a reachable address such as `ws://ziggurat:9999`.
-2. Select one entity per lamp. The picker shows the detected protocol and endpoint. If it is empty, check the Home Assistant connection and ZHA, then reopen settings.
-3. Turn on the selected lamps and set their starting colours and brightness. Group the new light player with the audio player in Music Assistant and start playback.
-4. Adjust the controls during playback. Clear the lamp selection to stop the lighting effect. Stopping playback or disabling the plugin releases the lamps and attempts to restore their prior state. A radio failure or forced shutdown can prevent restoration.
+1. [Install the plugin](docs/installation.md#install-the-integrated-provider) and start Music Assistant.
+2. In Music Assistant, open **Settings → Plugins → Add a plugin** and choose **Sendspin Zigbee Visualizer**. If you already added the plugin, open its settings.
+3. Enter the **Ziggurat WebSocket URL**. Use the default `ws://127.0.0.1:9999` if Music Assistant and Ziggurat run in the same pod or both use host networking on the same computer. If they run in separate containers, see [Choosing the address](docs/installation.md#choose-the-ziggurat-address).
+4. Under **Lights**, select one lamp and save. A label such as `Desk lamp (standard, endpoint 3)` tells you how the plugin will control the lamp. The plugin finds the endpoint automatically.
+5. Turn the lamp on and set a colour you like at about 40% brightness. Start with modest brightness changes. Rapid light changes can be uncomfortable for people who are sensitive to flashing lights.
+6. Start a track on a Sendspin audio player. In the player bar, open the **group** control for the playing speaker and add **Sendspin Zigbee Visualizer**. Look for the light in the grouping menu. Music Assistant lists audio destinations separately.
 
-The renderer uses each lamp's starting colour and brightness. Scheduled beats drive OKLCH colour movement. Spectrum and onset data drive brightness, with onset timing as a fallback for missing beat schedules. Album artwork is unused.
+You should see the lamp brighten on musical accents and shift colour around the shade you chose. Stop playback and check that the lamp returns to its starting state. If the lamp stays still, follow the [first playback checks](docs/troubleshooting.md#the-lamp-stays-still).
 
-### Brightness envelope
+## Keep control of your lights
 
-In the plugin settings, adjust **Attack**, **Release** and **Release curve** while music plays. Each lamp finishes its current pulse with the settings it started with. The next pulse uses the new values. A stronger hit can start another rise from the current level. A weaker hit below that level lets the fade continue.
+- **Choose the starting look before playback.** The plugin reads the lamps when a lighting session starts. Lamps that are off stay off. To change the starting colour, stop playback, adjust the lamp in Home Assistant and start again.
+- **Change the effect while listening.** Open the plugin settings to edit colour, brightness and timing. Changing the lamp selection ends the current lighting session and starts a new one with the selected lamps.
+- **Stop the effect while music continues.** Remove the light player from the group. Clearing **Lights** also stops the effect and clears your saved selection.
+- **Let the plugin restore the lamps.** When the stream ends, the plugin tries to restore the brightness and colour it read from the lamps. A lost connection or forced shutdown can interrupt restoration. Another automation that changes the same lamps during playback can also interfere. [Recover a lamp after playback](docs/troubleshooting.md#the-lamp-stays-in-the-wrong-state-after-playback).
 
-Both times are independent percentages of the interval between adjacent scheduled beats. At 120 BPM one beat lasts 500 ms, so a 6% attack takes 30 ms and an 80% release takes 400 ms. The release starts at the peak. When the percentages add up to more than 100%, successive pulses can overlap. To keep the lamps moving smoothly between kicks, try **8% attack, 90% release and S-curve**.
+## Tune the effect
 
-The renderer accepts 40–240 BPM. It uses the last interval for one beat when a schedule ends, then uses 500 ms per beat until a usable schedule arrives. Spectrum changes and onsets determine the strength of each pulse.
+With the defaults, a lamp that starts at **40% brightness** can move between **30% and 50%**. At 120 beats per minute, the rise takes 30 ms and the fade takes 400 ms. A stronger hit can interrupt the fade and start the next rise from the current brightness.
 
-| Release curve | How the brightness falls | Pulse remaining halfway through release |
-| --- | --- | ---: |
-| Accelerating exponential (default) | Lingers near the peak, then drops faster | 73% |
-| Exponential | Drops quickly, then trails off | 27% |
-| Linear | Falls at a constant rate | 50% |
-| Two-stage | Drops sharply at first, then settles into a gentle tail | 19% |
-| S-curve | Starts gently, falls fastest in the middle and eases into the resting level | 50% |
+| If you want… | Try this first |
+| --- | --- |
+| A smoother pulse between kicks | Set **Attack** to 8%, **Release** to 90% and **Release curve** to **S-curve**. |
+| A subtler response | Reduce **Brightness variation** from 10 to 4 points. Keep **Master brightness** at 100% to preserve the centre of the range. |
+| Brightness changes with a steady colour | Set **Colour angle variation**, **Lightness variation** and **Chroma variation** to zero. |
+| Colour changes with steady brightness | Start with a coloured lamp and set **Brightness variation** to zero. |
+| A closer match to the speaker | Increase **Light output lead** in small steps if the lights lag. Decrease the lead if the lights react early. |
 
-These percentages refer to the pulse above the quiet level. All curves reach that level at the selected release time unless another hit interrupts them.
+The [settings guide](docs/lighting.md) explains every control, the five release curves and how to tell a timing issue from a lamp that updates slowly.
 
-### Controls
+## How the plugin uses your network
 
-| Setting | Default | Effect |
-| --- | --- | --- |
-| Colour angle | ±15° | Rotates around the lamp's current colour |
-| Lightness | ±0 points | Varies perceptual lightness |
-| Chroma | ±0% | Scales colour intensity relative to the starting chroma |
-| Brightness | ±10 points | Varies output around each lamp's current brightness |
-| Master brightness | 100% | Scales the final brightness |
-| Attack | 6% | Time to rise to the peak, from 0 to 100% of a beat |
-| Release | 80% | Time to fade from the peak, from 1 to 200% of a beat |
-| Release curve | Accelerating exponential | Shapes the fade while preserving its duration |
-| Light output lead | 20 ms | Compensates for lighting delay |
+Music Assistant sends the plugin a description of the music, including the energy at different frequencies and the timing of the beat. The plugin reads Zigbee device information and light states through Music Assistant's Home Assistant connection. It opens a WebSocket to the configured Ziggurat server to read lamp settings and send Zigbee commands. Anyone who can reach an unprotected Ziggurat endpoint may be able to control devices on your network. Keep the endpoint private.
 
-The plugin reads ZHA device descriptors and light states through Music Assistant for discovery and playback. It sends lighting commands to the configured Ziggurat endpoint. Keep that endpoint on a trusted network. Standard Zigbee lights may respond more slowly than entertainment-capable lights.
+Music Assistant registers the light player and handles the Home Assistant connection. You can start without a pairing code or a separate access token. See [Data and access](docs/installation.md#data-and-access) for what the plugin reads, sends and logs.
 
-## Migrate from the standalone service
+## Support and project information
 
-1. Record the selected lights and variation settings from the old plugin. Keep the old service data, provider directory and deployment files for rollback. The integrated plugin stores settings in Music Assistant and starts with an empty selection.
-2. Stop playback, ungroup the old visualizer and stop its container and any companion sync timer. Prevent either from restarting during the trial.
-3. Replace the old provider mount with the complete new folder and remove the settings-token mount. Restart Music Assistant. If the existing plugin instance is still configured, open it directly.
-4. Reapply the settings and group the new light player. The old paired player identity is separate. Do not run both implementations against the same lights.
+For help, follow the [troubleshooting guide](docs/troubleshooting.md) and [report a problem to the plugin maintainer](https://github.com/abhinavnatarajan/sendspin-zigbee-visualizer/issues). Include the Music Assistant version, plugin revision, lamp model and the steps that reproduce the problem. Remove credentials and device identifiers from logs before sharing them.
 
-To roll back, stop playback, restore the previous provider directory and token mount, restart Music Assistant and resume the v0.5.1 service with its original data and update policy.
-
-## Development
-
-Run `uv sync --locked`, `uv run ruff check providers tests` and `uv run pytest -q` with Python 3.14. The lightweight environment skips the two Music Assistant test modules. CI also runs the full suite in Music Assistant images with synthetic audio and simulated lights, plus the [official catalog checks](https://github.com/music-assistant/community-catalog/blob/main/.github/workflows/check-provider.yml) for 2.11, 2.12, beta and nightly.
-
-The plugin lives in [providers/sendspin_zigbee_visualizer](providers/sendspin_zigbee_visualizer). Sendspin supplies its own runtime dependencies. Release versions in `pyproject.toml` correspond to GitHub tags of the form `vMAJOR.MINOR.PATCH`. This branch publishes no container image or Python package.
+The project uses the [Apache License 2.0](LICENSE). [NOTICE](NOTICE) credits the upstream projects. The [contributor guide](CONTRIBUTING.md) covers the implementation, tests and release checks.

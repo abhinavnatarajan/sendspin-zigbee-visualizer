@@ -1,0 +1,62 @@
+{
+  "manifest": {
+    "name": "Sendspin Zigbee Visualizer",
+    "description": "Make ZHA lights pulse with music. Group the light player with a Sendspin speaker. Requires Home Assistant and Ziggurat v2."
+  },
+  "config_entries": {
+    "ziggurat_url": {
+      "label": "Ziggurat WebSocket URL",
+      "description": "Enter the Ziggurat v2 WebSocket URL. Use an address the Music Assistant server can reach."
+    },
+    "light_notice": {
+      "label": "Music Assistant found no ZHA colour lights. Check Home Assistant and reopen the light picker."
+    },
+    "lights": {
+      "label": "Lights",
+      "description": "Choose one entity per lamp. Turn lamps on before playback. Clear all to stop the effect."
+    },
+    "angle": {
+      "label": "Colour angle variation (±°)",
+      "description": "Choose how far each lamp moves around the colour wheel. Set to 0 to keep its starting shade."
+    },
+    "lightness": {
+      "label": "Lightness variation (± points)",
+      "description": "Vary the tint between lighter and darker shades. Use Brightness variation to adjust the pulse."
+    },
+    "chroma": {
+      "label": "Chroma variation (±%)",
+      "description": "Vary the intensity of the starting colour. Start with a colour to see the effect."
+    },
+    "brightness": {
+      "label": "Brightness variation (± points)",
+      "description": "At 40% brightness, 10 points of variation gives a range of 30–50% before master scaling."
+    },
+    "master": {
+      "label": "Master brightness (%)",
+      "description": "Scale all brightness levels. At 50%, a pulse that ranges from 30% to 50% becomes 15% to 25%."
+    },
+    "attack_percent": {
+      "label": "Attack (% of beat)",
+      "description": "Choose how long a pulse takes to rise. At 120 BPM, 6% takes 30 ms. Set 0 for an instant rise."
+    },
+    "release_percent": {
+      "label": "Release (% of beat)",
+      "description": "Choose how long a pulse takes to fade. At 120 BPM, 80% takes 400 ms. Choose 100% for one beat."
+    },
+    "latency_ms": {
+      "label": "Light output lead (ms)",
+      "description": "Increase the lead if lights lag the speaker. Reduce it if lights react early or freeze."
+    },
+    "release_curve": {
+      "label": "Release curve",
+      "description": "Choose how each pulse fades. Try the S-curve for a gentle finish.",
+      "options": {
+        "accelerating": "Accelerating exponential — slow start, fast finish",
+        "exponential": "Exponential — fast start, long tail",
+        "linear": "Linear — even fade",
+        "two_stage": "Two-stage — quick dip, gentle tail",
+        "smooth": "S-curve — gentle start and finish"
+      }
+    }
+  }
+}

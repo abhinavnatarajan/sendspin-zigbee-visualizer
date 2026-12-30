@@ -49,7 +49,9 @@ class LightingProvider(PluginProvider):
                 type=ConfigEntryType.STRING,
                 default_value=_DEFAULT,
                 category="settings",
-                description="Ziggurat v2 address reachable from the Music Assistant server.",
+                description=(
+                    "Enter the Ziggurat v2 WebSocket URL. Use an address the Music Assistant server can reach."
+                ),
             )
         ]
         try:
@@ -63,7 +65,10 @@ class LightingProvider(PluginProvider):
                 ConfigEntry(
                     key="light_notice",
                     type=ConfigEntryType.LABEL,
-                    label="No ZHA colour lights found. Check the Home Assistant provider and reopen settings.",
+                    label=(
+                        "Music Assistant found no ZHA colour lights. Check Home Assistant and reopen "
+                        "the light picker."
+                    ),
                     required=False,
                     category="settings",
                 )
@@ -84,7 +89,9 @@ class LightingProvider(PluginProvider):
                     immediate_apply=True,
                     category="settings",
                     options=[ConfigValueOption(value=k, title=v) for k, v in labels.items()],
-                    description="Select one entity per ZHA colour light. Lights that are off stay off. Clear all to stop.",
+                    description=(
+                        "Choose one entity per lamp. Turn lamps on before playback. Clear all to stop the effect."
+                    ),
                 )
             )
         for field in FIELDS:
@@ -112,7 +119,7 @@ class LightingProvider(PluginProvider):
                 ],
                 immediate_apply=True,
                 category="settings",
-                description="Shape the fall from peak brightness. Changes apply to the next pulse.",
+                description=("Choose how each pulse fades. Try the S-curve for a gentle finish."),
             )
         )
         return tuple(entries)

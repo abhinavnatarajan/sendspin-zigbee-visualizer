@@ -22,49 +22,64 @@ FIELDS = (
     Field(
         "angle",
         "Colour angle variation (±°)",
-        "Rotation around the captured colour angle in OKLCH.",
+        (
+            "Choose how far each lamp moves around the colour wheel. Set to 0 to keep its "
+            "starting shade."
+        ),
         15,
         180,
     ),
     Field(
         "lightness",
         "Lightness variation (± points)",
-        "Tint variation before setting the output brightness.",
+        (
+            "Vary the tint between lighter and darker shades. Use Brightness variation to "
+            "adjust the pulse."
+        ),
         0,
         100,
     ),
     Field(
         "chroma",
         "Chroma variation (±%)",
-        "Relative to the starting chroma. Neutral white stays neutral.",
+        "Vary the intensity of the starting colour. Start with a colour to see the effect.",
         0,
         100,
     ),
     Field(
         "brightness",
         "Brightness variation (± points)",
-        "At 30% with 10 points of variation the range is 20–40% before master scaling.",
+        "At 40% brightness, 10 points of variation gives a range of 30–50% before master scaling.",
         10,
         100,
     ),
     Field(
         "master",
         "Master brightness (%)",
-        "Set to 100 to keep the original brightness centre.",
+        (
+            "Scale all brightness levels. At 50%, a pulse that ranges from 30% to 50% "
+            "becomes 15% to 25%."
+        ),
         100,
         100,
     ),
     Field(
         "attack_percent",
         "Attack (% of beat)",
-        "Time to reach peak brightness. At 120 BPM, 6% takes 30 ms. Set to 0 for an instant rise.",
+        (
+            "Choose how long a pulse takes to rise. At 120 BPM, 6% takes 30 ms. Set 0 for "
+            "an instant rise."
+        ),
         6,
         100,
     ),
     Field(
         "release_percent",
         "Release (% of beat)",
-        "Fade time after the peak. At 120 BPM, 80% takes 400 ms. Above 100% the fade spans beats.",
+        (
+            "Choose how long a pulse takes to fade. At 120 BPM, 80% takes 400 ms. Choose "
+            "100% for one beat."
+        ),
         80,
         200,
         1,
@@ -72,7 +87,7 @@ FIELDS = (
     Field(
         "latency_ms",
         "Light output lead (ms)",
-        "Send frames early to compensate for lighting delay. Large values need sufficient Sendspin buffering.",
+        "Increase the lead if lights lag the speaker. Reduce it if lights react early or freeze.",
         20,
         3000,
     ),
